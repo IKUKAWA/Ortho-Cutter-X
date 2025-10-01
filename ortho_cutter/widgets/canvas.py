@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Optional
 
-from PySide6.QtCore import Qt, QPointF, QRectF
+from PySide6.QtCore import Qt, QPointF, QRectF, Signal
 from PySide6.QtGui import QPen, QBrush, QColor, QPainterPath, QPolygonF, QTransform, QPainter
 from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QGraphicsPixmapItem, QGraphicsPathItem
 
@@ -13,6 +13,7 @@ from ortho_cutter.core.geo import RasterInfo
 
 
 class RasterCanvas(QGraphicsView):
+    pathChanged = Signal()
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setRenderHints(self.renderHints() | QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
@@ -33,15 +34,15 @@ class RasterCanvas(QGraphicsView):
     def _build_overlay(self):
         self._path_item = QGraphicsPathItem()
         self._path_item.setZValue(10)
-        pen = QPen(QColor('#50E3C2'))
+        # 赤ベースのスタイル
+        pen = QPen(QColor('#FF4D4F'))  # 明るめの赤
         pen.setWidthF(2.0)
         self._path_item.setPen(pen)
-        self._path_item.setBrush(QBrush(QColor(80, 227, 194, 50)))
+        self._path_item.setBrush(QBrush(QColor(255, 77, 79, 60)))  # 半透明の赤塗り
         self._scene.addItem(self._path_item)
 
     def set_raster(self, raster: RasterInfo):
         self._scene.clear()
-        self._points.clear()
         self._pix_item = QGraphicsPixmapItem(raster.preview_pixmap)
         self._scene.addItem(self._pix_item)
         self._build_overlay()
@@ -56,14 +57,19 @@ class RasterCanvas(QGraphicsView):
     def reset_view(self):
         if self._pix_item:
             self.fitInView(self._pix_item, Qt.AspectRatioMode.KeepAspectRatio)
+        # Keep drawn polygon; do not clear on reset
+
+    def clear_polygon(self):
         self._points.clear()
         self._update_path()
+        self.pathChanged.emit()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             scene_pt = self.mapToScene(event.pos())
             self._points.append(scene_pt)
             self._update_path()
+            self.pathChanged.emit()
         elif event.button() == Qt.MouseButton.RightButton:
             if self._points:
                 scene_pt = self.mapToScene(event.pos())
@@ -71,6 +77,7 @@ class RasterCanvas(QGraphicsView):
                 nearest_i = min(range(len(self._points)), key=lambda i: (self._points[i] - scene_pt).manhattanLength())
                 self._points.pop(nearest_i)
                 self._update_path()
+                self.pathChanged.emit()
         elif event.button() == Qt.MouseButton.MiddleButton:
             self._panning = True
             self._last_pos = event.pos()
@@ -107,6 +114,7 @@ class RasterCanvas(QGraphicsView):
         if event.key() == Qt.Key.Key_Return or event.key() == Qt.Key.Key_Enter:
             # finalize: close polygon path visually
             self._update_path(close=True)
+            self.pathChanged.emit()
         elif event.key() == Qt.Key.Key_Escape:
             self.reset_view()
         else:
@@ -142,6 +150,17 @@ class RasterCanvas(QGraphicsView):
             pts_src = list(reversed(pts_src))
         return Polygon(pts_src)
 
+    def get_path_geo_points(self, raster: RasterInfo):
+        pts = []
+        for p in self._points:
+            x_prev, y_prev = p.x(), p.y()
+            x_src = x_prev / raster.preview_scale
+            y_src = y_prev / raster.preview_scale
+            gx = raster.transform.a * x_src + raster.transform.b * y_src + raster.transform.c
+            gy = raster.transform.d * x_src + raster.transform.e * y_src + raster.transform.f
+            pts.append((gx, gy))
+        return pts
+
     def set_polygon_from_geo(self, polygon: Polygon, raster: RasterInfo) -> None:
         if polygon.is_empty:
             return
@@ -164,3 +183,21 @@ class RasterCanvas(QGraphicsView):
             y_prev = y_src * raster.preview_scale
             self._points.append(QPointF(x_prev, y_prev))
         self._update_path(close=True)
+
+    def set_path_from_geo_points(self, points_geo, raster: RasterInfo, close: bool = False) -> None:
+        self._points = []
+        a, b, c, d, e, f = raster.transform.a, raster.transform.b, raster.transform.c, raster.transform.d, raster.transform.e, raster.transform.f
+        det = a * e - b * d
+        if abs(det) < 1e-12:
+            return
+        ia = e / det
+        ib = -b / det
+        id_ = -d / det
+        ie = a / det
+        for gx, gy in points_geo:
+            x_src = ia * (gx - c) + ib * (gy - f)
+            y_src = id_ * (gx - c) + ie * (gy - f)
+            x_prev = x_src * raster.preview_scale
+            y_prev = y_src * raster.preview_scale
+            self._points.append(QPointF(x_prev, y_prev))
+        self._update_path(close=close and len(self._points) >= 3)

@@ -1,4 +1,4 @@
-# Ortho Cutter
+# Ortho Cutter X
 
 Windows desktop app for interactively cutting orthomosaic GeoTIFFs with a polygon and exporting clipped GeoTIFF and DXF, following the design in 設計図.md.
 
@@ -40,13 +40,12 @@ Use PyInstaller. Building rasterio-based apps can be heavy; ensure GDAL is avail
 
 ```powershell
 pip install pyinstaller
-pyinstaller --noconfirm --windowed --name OrthoCutter --add-data "ortho_cutter/ui/styles.qss;ortho_cutter/ui" ortho_cutter/main.py
+pyinstaller --noconfirm --windowed --name OrthoCutterX --add-data "ortho_cutter/ui/styles.qss;ortho_cutter/ui" --add-data "ortho_cutter/Loading.png;ortho_cutter" ortho_cutter/main.py
 ```
 
-The `dist/OrthoCutter/OrthoCutter.exe` should run on Windows 11.
+The `dist/OrthoCutterX/OrthoCutterX.exe` should run on Windows 11.
 
 ## Notes
 
 - The preview downsampling targets ~30 dpi based on the GeoTIFF transform. For geographic (degrees) CRS, an approximate scale is used.
 - DXF import expects LWPOLYLINE or POLYLINE; others are ignored.
-

@@ -1,0 +1,14 @@
+            self.canvas.set_raster(raster)
+            # 既存ポリゴンがあれば再投影して復元
+            if self._polygon_geo is not None and self._polygon_crs is not None:
+                try:
+                    poly_for_raster = reproject_polygon(self._polygon_geo, self._polygon_crs, raster.crs)
+                    self.canvas.set_polygon_from_geo(poly_for_raster, raster)
+                except Exception:
+                    pass
+            self.lbl_status.setText(f"読み込み完了: {p.name} | 座標系: {raster.crs.to_string()} | 縮尺: {raster.preview_scale:.3f}")
+        except Exception as e:
+            QMessageBox.critical(self, "エラー", f"GeoTIFF の読み込みに失敗しました:\n{e}")
+            self.lbl_status.setText("GeoTIFF の読み込みエラー")
+
+    def _on_selection_changed(self) -> None:

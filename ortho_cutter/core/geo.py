@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Tuple
+from typing import Tuple, List, Sequence, Tuple as Tup
 
 import numpy as np
 import rasterio
 from rasterio.enums import Resampling
 from rasterio.transform import Affine
-from pyproj import CRS
+from pyproj import CRS, Transformer
 from PySide6.QtGui import QImage, QPixmap
 
 
@@ -57,10 +57,13 @@ def _approx_preview_shape_for_30dpi(width: int, height: int, transform: Affine, 
     return int(width * scale), int(height * scale), float(scale)
 
 
-def load_preview(path: Path) -> RasterInfo:
+def load_preview(path: Path, forced_crs: CRS | None = None) -> RasterInfo:
     with rasterio.open(path) as ds:
         width, height = ds.width, ds.height
-        crs = CRS.from_wkt(ds.crs.to_wkt()) if ds.crs else CRS.from_epsg(4326)
+        if forced_crs is not None:
+            crs = forced_crs
+        else:
+            crs = CRS.from_wkt(ds.crs.to_wkt()) if ds.crs else CRS.from_epsg(4326)
         transform = ds.transform
 
         out_w, out_h, scale = _approx_preview_shape_for_30dpi(width, height, transform, crs)
@@ -90,3 +93,24 @@ def load_preview(path: Path) -> RasterInfo:
         preview_pixmap=pix,
         preview_scale=scale,
     )
+
+
+def reproject_polygon(polygon, src_crs: CRS, dst_crs: CRS):
+    if src_crs == dst_crs:
+        return polygon
+    transformer = Transformer.from_crs(src_crs, dst_crs, always_xy=True)
+    xys = list(polygon.exterior.coords)
+    xs, ys = zip(*xys)
+    tx, ty = transformer.transform(xs, ys)
+    return type(polygon)(list(zip(tx, ty)))
+
+
+def reproject_points(points: Sequence[Tup[float, float]], src_crs: CRS, dst_crs: CRS) -> List[Tup[float, float]]:
+    if not points:
+        return []
+    if src_crs == dst_crs:
+        return list(points)
+    transformer = Transformer.from_crs(src_crs, dst_crs, always_xy=True)
+    xs, ys = zip(*points)
+    tx, ty = transformer.transform(xs, ys)
+    return list(zip(tx, ty))
